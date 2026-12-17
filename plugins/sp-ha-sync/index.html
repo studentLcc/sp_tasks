@@ -20,7 +20,7 @@
       <form id="config-form" class="stack">
         <label>
           Home Assistant 地址
-          <input id="ha-url" type="url" required placeholder="http://192.168.1.20:8123" />
+          <input id="ha-url" type="url" required placeholder="http://localhost:8123" />
         </label>
         <label>
           接口路径
@@ -42,7 +42,7 @@
     </main>
     <script>
       const DEFAULT_CONFIG = {
-        haUrl: "http://homeassistant.local:8123",
+        haUrl: "http://localhost:8123",
         haEndpoint: "/api/sp_tasks/tasks",
         timezone: "Asia/Shanghai",
       };

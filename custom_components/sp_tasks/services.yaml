@@ -1,6 +1,6 @@
 get_tasks:
   name: 获取任务
-  description: 返回已过期、今天、一周内和未安排日期的任务。后续动作通过响应变量使用，例如 task.today、task.unscheduled。
+  description: 按分类返回父任务和嵌套子任务。后续动作通过响应变量使用，例如 task.today，子任务在 item.subtasks 中。
   target:
     entity:
       integration: sp_tasks

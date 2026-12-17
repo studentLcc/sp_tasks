@@ -33,7 +33,7 @@ Super Productivity 插件
 
 添加后会出现传感器，名称是“Super Productivity 任务 今日任务”。在“开发者工具 → 状态”里打开它，最上面的实体 ID 才是自动化要使用的 ID。
 
-“未安排”任务需要 HA 集成版本 `0.3.5` 或更新版本。更新集成后重启 Home Assistant，再在 SP 插件里点一次“立即同步”；随后 `sp_tasks.get_tasks` 的响应会包含 `task.unscheduled`。
+“未安排”任务需要 HA 集成版本 `0.3.5` 或更新版本。父任务/子任务嵌套显示需要 `0.3.6` 或更新版本。更新集成后重启 Home Assistant，再在 SP 插件里点一次“立即同步”；随后 `sp_tasks.get_tasks` 的分类列表会将子任务放在父任务的 `subtasks` 中。
 
 传感器状态是任务数量。属性如下：
 
@@ -60,7 +60,7 @@ cd plugins/sp-ha-sync
 ./package.sh
 ```
 
-在 SP 的 `Settings → Plugins → Choose Plugin File` 中选择生成的 `sp-ha-sync.zip`。安装后在“设置 → 插件”中打开此插件的配置页，填写 HA 地址、接口路径、长期访问令牌和时区。配置页不显示在 SP 侧边栏；任务界面顶部的“立即同步”按钮可独立触发推送。配置页通过插件消息桥将 Token 交给宿主侧 `plugin.js`，再保存到本地 Secret；它不会写入 SP 同步配置。更换公网入口主机名后需要重新打包安装插件。
+在 SP 的 `Settings → Plugins → Choose Plugin File` 中选择 `package.sh` 生成的带版本号安装包，例如 `sp-ha-sync-v0.1.12.zip`。更新已有插件时确认替换同 ID 插件，并在插件设置中核对版本号。安装后在“设置 → 插件”中打开此插件的配置页，填写 HA 地址、接口路径、长期访问令牌和时区。配置页不显示在 SP 侧边栏；任务界面顶部的“立即同步”按钮可独立触发推送。配置页通过插件消息桥将 Token 交给宿主侧 `plugin.js`，再保存到本地 Secret；它不会写入 SP 同步配置。更换公网入口主机名后需要重新打包安装插件。
 
 限制和 `allowedHosts` 示例见 [`plugins/sp-ha-sync/README.md`](plugins/sp-ha-sync/README.md)。
 
@@ -81,7 +81,7 @@ action:
       tags: "任务"
 ```
 
-通知标题放日期。正文不要直接使用预先拼好的 desp，而是像天气通知一样，用 groups 里的 overdue、today、week、unscheduled 自己写模板。分类名称、是否显示备注、空分类时的文案都可以改。完整示例在 [examples/daily_summary.yaml](examples/daily_summary.yaml)。
+通知标题放日期。正文不要直接使用预先拼好的 desp，而是像天气通知一样，用 `task` 响应变量里的 overdue、today、week、unscheduled 自己写模板。每个分类的 `count` 是顶层主任务数，子任务通过 `item.subtasks` 单独缩进显示。完整示例在 [examples/daily_summary.yaml](examples/daily_summary.yaml)。
 
 ## 4. 不要提交的内容
 

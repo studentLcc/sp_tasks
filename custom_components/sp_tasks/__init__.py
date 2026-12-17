@@ -18,6 +18,56 @@ from .const import ATTR_DATE, ATTR_LAST_SYNC, ATTR_TASKS, DOMAIN, STORAGE_KEY, S
 PLATFORMS = [Platform.SENSOR]
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 SERVICE_GET_TASKS = "get_tasks"
+CATEGORY_KEYS = ("overdue", "today", "week", "unscheduled")
+
+
+def _group_tasks_hierarchically(
+    groups: dict[str, Any], tasks: list[dict[str, Any]]
+) -> dict[str, list[dict[str, Any]]]:
+    """Return category lists with child tasks nested under their parent."""
+    tasks_by_id = {
+        str(task["id"]): task
+        for task in tasks
+        if isinstance(task, dict) and task.get("id")
+    }
+    result: dict[str, list[dict[str, Any]]] = {}
+
+    for category in CATEGORY_KEYS:
+        category_items = groups.get(category)
+        if not isinstance(category_items, list):
+            category_items = []
+        items = [dict(item) for item in category_items if isinstance(item, dict)]
+        items_by_id = {str(item["id"]): item for item in items if item.get("id")}
+        children_by_parent: dict[str, list[dict[str, Any]]] = {}
+        roots: list[dict[str, Any]] = []
+
+        for item in items:
+            item["subtasks"] = []
+            parent_id = item.get("parent_id")
+            if parent_id:
+                children_by_parent.setdefault(str(parent_id), []).append(item)
+            else:
+                roots.append(item)
+
+        # Keep parent context when a parent falls into another date category
+        # or outside the reporting window. Its own category remains unchanged.
+        for parent_id, children in children_by_parent.items():
+            parent = items_by_id.get(parent_id)
+            if parent is None:
+                source = tasks_by_id.get(parent_id)
+                parent = dict(source) if source else {
+                    "id": parent_id,
+                    "title": children[0].get("parent_title") or "（父任务未同步）",
+                    "parent_id": None,
+                }
+                parent["context_only"] = True
+                parent["subtasks"] = []
+                roots.append(parent)
+            parent["subtasks"].extend(children)
+
+        result[category] = roots
+
+    return result
 
 
 class TasksView(HomeAssistantView):
@@ -104,13 +154,12 @@ async def _async_get_tasks(call: ServiceCall) -> dict[str, Any]:
     """Return saved tasks for an automation response_variable."""
     stored = _snapshot(call.hass)
     groups = stored.get("groups") if isinstance(stored.get("groups"), dict) else {}
+    tasks = stored.get(ATTR_TASKS) if isinstance(stored.get(ATTR_TASKS), list) else []
+    hierarchical = _group_tasks_hierarchically(groups, tasks)
     return {
         "date": stored.get(ATTR_DATE),
         "last_sync": stored.get(ATTR_LAST_SYNC),
-        "overdue": list(groups.get("overdue") or []),
-        "today": list(groups.get("today") or []),
-        "week": list(groups.get("week") or []),
-        "unscheduled": list(groups.get("unscheduled") or []),
+        **hierarchical,
     }
 
 

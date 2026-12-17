@@ -91,19 +91,26 @@ action:
 
         # 📋 今日任务
 
-        **⚠️ 已过期（{{ task.overdue | count }}）**
+        **📌 今天（{{ task.today | count }}）**
 
-        {% for item in task.overdue %}
+        {% for item in task.today %}
         - {{ item.title }}
+        {% for subtask in item.subtasks | default([], true) %}
+          - {{ subtask.title }}
+        {% endfor %}
 
         {% else %}
         无
 
         {% endfor %}
-        **📌 今天（{{ task.today | count }}）**
 
-        {% for item in task.today %}
+        **⚠️ 已过期（{{ task.overdue | count }}）**
+
+        {% for item in task.overdue %}
         - {{ item.title }}
+        {% for subtask in item.subtasks | default([], true) %}
+          - {{ subtask.title }}
+        {% endfor %}
 
         {% else %}
         无
@@ -113,6 +120,9 @@ action:
 
         {% for item in task.week %}
         - {{ item.title }}
+        {% for subtask in item.subtasks | default([], true) %}
+          - {{ subtask.title }}
+        {% endfor %}
 
         {% else %}
         无
@@ -123,6 +133,9 @@ action:
 
         {% for item in task.unscheduled %}
         - {{ item.title }}
+        {% for subtask in item.subtasks | default([], true) %}
+          - {{ subtask.title }}
+        {% endfor %}
 
         {% else %}
         无

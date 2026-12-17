@@ -7,7 +7,7 @@ const STORAGE_KEY = "sp-ha-sync.config";
 const TOKEN_STORAGE_KEY = "sp-ha-sync.haToken";
 const SECRET_KEY = "haToken";
 const DEFAULT_CONFIG = {
-  haUrl: "http://homeassistant.local:8123",
+  haUrl: "http://localhost:8123",
   haEndpoint: "/api/sp_tasks/tasks",
   timezone: "Asia/Shanghai",
 };
@@ -180,20 +180,87 @@ function taskContent(value) {
   return text || "无";
 }
 
+function getCompletedTaskIds(rawTasks) {
+  const tasksById = new Map();
+  const childIdsByParent = new Map();
+  const parentIdByChild = new Map();
+  const completedIds = new Set();
+
+  for (const task of rawTasks) {
+    if (!task || typeof task !== "object" || !task.id) continue;
+    const id = String(task.id);
+    tasksById.set(id, task);
+    const doneOn = task.doneOn;
+    if (task.isDone === true || (typeof doneOn === "number" && Number.isFinite(doneOn) && doneOn > 0)) {
+      completedIds.add(id);
+    }
+    if (task.parentId) {
+      const parentId = String(task.parentId);
+      if (!childIdsByParent.has(parentId)) childIdsByParent.set(parentId, new Set());
+      childIdsByParent.get(parentId).add(id);
+      parentIdByChild.set(id, parentId);
+    }
+    if (Array.isArray(task.subTaskIds)) {
+      for (const childIdValue of task.subTaskIds) {
+        const childId = String(childIdValue);
+        if (!childId) continue;
+        if (!childIdsByParent.has(id)) childIdsByParent.set(id, new Set());
+        childIdsByParent.get(id).add(childId);
+        if (!parentIdByChild.has(childId)) parentIdByChild.set(childId, id);
+      }
+    }
+  }
+
+  // A completed parent represents a completed task group for this sync. Some
+  // synced SP snapshots can leave child completion flags stale, so propagate
+  // the parent's completed state through both sides of the parent-child links.
+  const pending = [...completedIds];
+  while (pending.length) {
+    const parentId = pending.pop();
+    const parent = tasksById.get(parentId);
+    const childIds = new Set(childIdsByParent.get(parentId) || []);
+    if (Array.isArray(parent?.subTaskIds)) {
+      for (const id of parent.subTaskIds) childIds.add(String(id));
+    }
+    for (const childId of childIds) {
+      if (completedIds.has(childId)) continue;
+      completedIds.add(childId);
+      pending.push(childId);
+    }
+  }
+
+  return { completedIds, parentIdByChild };
+}
+
 function classifyTasks(rawTasks, today, timezone) {
   const groups = { overdue: [], today: [], week: [], unscheduled: [] };
+  const { completedIds: completedTaskIds, parentIdByChild } = getCompletedTaskIds(rawTasks);
+  const taskTitlesById = new Map(
+    rawTasks
+      .filter((task) => task && typeof task === "object" && task.id)
+      .map((task) => [String(task.id), String(task.title || "").trim() || "（无标题）"]),
+  );
+  const seenTaskIds = new Set();
   for (const task of rawTasks) {
-    if (!task || typeof task !== "object" || task.isDone) continue;
+    if (!task || typeof task !== "object") continue;
+    const taskId = String(task.id || "");
+    const parentId = task.parentId || parentIdByChild.get(taskId) || null;
+    if (taskId && completedTaskIds.has(taskId)) continue;
+    // getTasks() can expose the same task through more than one task collection.
+    // Count and send each SP task only once, even when the response repeats its ID.
+    if (taskId && seenTaskIds.has(taskId)) continue;
+    if (taskId) seenTaskIds.add(taskId);
     const point = schedulePoint(task, timezone);
     if (!point.day) {
       groups.unscheduled.push({
-        id: String(task.id || ""),
+        id: taskId,
         title: String(task.title || "").trim() || "（无标题）",
         notes: taskContent(task.notes),
         schedule_day: null,
         schedule_time: "",
         category: "unscheduled",
-        parent_id: task.parentId || null,
+        parent_id: parentId,
+        parent_title: parentId ? taskTitlesById.get(String(parentId)) || null : null,
       });
       continue;
     }
@@ -201,13 +268,14 @@ function classifyTasks(rawTasks, today, timezone) {
     const category = delta < 0 ? "overdue" : delta === 0 ? "today" : delta <= 7 ? "week" : null;
     if (!category) continue;
     groups[category].push({
-      id: String(task.id || ""),
+      id: taskId,
       title: String(task.title || "").trim() || "（无标题）",
       notes: taskContent(task.notes),
       schedule_day: point.day,
       schedule_time: point.time,
       category,
-      parent_id: task.parentId || null,
+      parent_id: parentId,
+      parent_title: parentId ? taskTitlesById.get(String(parentId)) || null : null,
     });
   }
   for (const items of Object.values(groups)) {
