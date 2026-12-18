@@ -232,19 +232,46 @@ function getCompletedTaskIds(rawTasks) {
   return { completedIds, parentIdByChild };
 }
 
-function classifyTasks(rawTasks, today, timezone) {
+function getPriorityMetadata(value) {
+  const priority = typeof value === "string" ? value.trim().toLowerCase() : value;
+  if (priority === 3 || priority === "3" || priority === "high") {
+    return { priority: "high", priority_label: "高" };
+  }
+  if (priority === 2 || priority === "2" || priority === "medium") {
+    return { priority: "medium", priority_label: "中" };
+  }
+  if (priority === 1 || priority === "1" || priority === "low") {
+    return { priority: "low", priority_label: "低" };
+  }
+  return { priority: null, priority_label: null };
+}
+
+function taskMetadata(task, tagTitlesById = new Map()) {
+  const tagIds = Array.isArray(task.tagIds) ? task.tagIds : [];
+  const tags = [...new Set(tagIds.map((id) => tagTitlesById.get(String(id))).filter(Boolean))];
+  return { ...getPriorityMetadata(task.priority), tags };
+}
+
+function classifyTasks(rawTasks, today, timezone, tagTitlesById) {
   const groups = { overdue: [], today: [], week: [], unscheduled: [] };
   const { completedIds: completedTaskIds, parentIdByChild } = getCompletedTaskIds(rawTasks);
-  const taskTitlesById = new Map(
+  const taskMetadataById = new Map(
     rawTasks
       .filter((task) => task && typeof task === "object" && task.id)
-      .map((task) => [String(task.id), String(task.title || "").trim() || "（无标题）"]),
+      .map((task) => [
+        String(task.id),
+        {
+          title: String(task.title || "").trim() || "（无标题）",
+          ...taskMetadata(task, tagTitlesById),
+        },
+      ]),
   );
   const seenTaskIds = new Set();
   for (const task of rawTasks) {
     if (!task || typeof task !== "object") continue;
     const taskId = String(task.id || "");
     const parentId = task.parentId || parentIdByChild.get(taskId) || null;
+    const parentMetadata = parentId ? taskMetadataById.get(String(parentId)) : null;
     if (taskId && completedTaskIds.has(taskId)) continue;
     // getTasks() can expose the same task through more than one task collection.
     // Count and send each SP task only once, even when the response repeats its ID.
@@ -260,7 +287,11 @@ function classifyTasks(rawTasks, today, timezone) {
         schedule_time: "",
         category: "unscheduled",
         parent_id: parentId,
-        parent_title: parentId ? taskTitlesById.get(String(parentId)) || null : null,
+        parent_title: parentMetadata?.title || null,
+        parent_priority: parentMetadata?.priority || null,
+        parent_priority_label: parentMetadata?.priority_label || null,
+        parent_tags: parentMetadata?.tags || [],
+        ...taskMetadata(task, tagTitlesById),
       });
       continue;
     }
@@ -275,7 +306,11 @@ function classifyTasks(rawTasks, today, timezone) {
       schedule_time: point.time,
       category,
       parent_id: parentId,
-      parent_title: parentId ? taskTitlesById.get(String(parentId)) || null : null,
+      parent_title: parentMetadata?.title || null,
+      parent_priority: parentMetadata?.priority || null,
+      parent_priority_label: parentMetadata?.priority_label || null,
+      parent_tags: parentMetadata?.tags || [],
+      ...taskMetadata(task, tagTitlesById),
     });
   }
   for (const items of Object.values(groups)) {
@@ -299,7 +334,10 @@ function renderMessage(groups) {
       continue;
     }
     for (const item of items) {
-      lines.push(`- ${item.title}`);
+      const metadata = [item.priority_label ? `优先级：${item.priority_label}` : "", item.tags?.length ? `标签：${item.tags.join("、")}` : ""]
+        .filter(Boolean)
+        .join("；");
+      lines.push(`- ${item.title}${metadata ? `（${metadata}）` : ""}`);
       if (item.schedule_time) lines.push(`  时间：${item.schedule_time}`);
       if (item.notes && item.notes !== "无") lines.push(`  内容：${item.notes}`);
       lines.push("");
@@ -330,8 +368,21 @@ async function syncNow(reason) {
     }
     const rawTasks = await PluginAPI.getTasks();
     const tasksArray = Array.isArray(rawTasks) ? rawTasks : [];
+    let tagTitlesById = new Map();
+    if (typeof PluginAPI.getAllTags === "function") {
+      try {
+        const tags = await PluginAPI.getAllTags();
+        tagTitlesById = new Map(
+          (Array.isArray(tags) ? tags : [])
+            .filter((tag) => tag && tag.id && tag.title)
+            .map((tag) => [String(tag.id), String(tag.title)]),
+        );
+      } catch (error) {
+        logError("读取 SP 标签失败，将同步优先级和任务但不包含标签名称", error);
+      }
+    }
     const today = todayInTimezone(config.timezone);
-    const groups = classifyTasks(tasksArray, today, config.timezone);
+    const groups = classifyTasks(tasksArray, today, config.timezone, tagTitlesById);
     const tasks = CATEGORIES.flatMap((key) => groups[key]);
     const payload = {
       source: "super_productivity_plugin",

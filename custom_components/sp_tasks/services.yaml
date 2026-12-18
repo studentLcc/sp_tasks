@@ -1,6 +1,6 @@
 get_tasks:
   name: 获取任务
-  description: 按分类返回父任务和嵌套子任务。后续动作通过响应变量使用，例如 task.today，子任务在 item.subtasks 中。
+  description: 按分类返回带标签和优先级的父任务及嵌套子任务，并提供已过期或今天到期的高优先级任务列表 task.urgent_important。
   target:
     entity:
       integration: sp_tasks

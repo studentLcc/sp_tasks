@@ -18,7 +18,7 @@ from .const import ATTR_DATE, ATTR_LAST_SYNC, ATTR_TASKS, DOMAIN, STORAGE_KEY, S
 PLATFORMS = [Platform.SENSOR]
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 SERVICE_GET_TASKS = "get_tasks"
-CATEGORY_KEYS = ("overdue", "today", "week", "unscheduled")
+CATEGORY_KEYS = ("overdue", "today", "week", "unscheduled", "urgent_important")
 
 
 def _group_tasks_hierarchically(
@@ -59,6 +59,9 @@ def _group_tasks_hierarchically(
                     "id": parent_id,
                     "title": children[0].get("parent_title") or "（父任务未同步）",
                     "parent_id": None,
+                    "priority": children[0].get("parent_priority"),
+                    "priority_label": children[0].get("parent_priority_label"),
+                    "tags": children[0].get("parent_tags", []),
                 }
                 parent["context_only"] = True
                 parent["subtasks"] = []
@@ -68,6 +71,11 @@ def _group_tasks_hierarchically(
         result[category] = roots
 
     return result
+
+
+def _is_high_priority(task: dict[str, Any]) -> bool:
+    priority = task.get("priority")
+    return priority == 3 or str(priority).strip().lower() in {"3", "high"}
 
 
 class TasksView(HomeAssistantView):
@@ -155,10 +163,23 @@ async def _async_get_tasks(call: ServiceCall) -> dict[str, Any]:
     stored = _snapshot(call.hass)
     groups = stored.get("groups") if isinstance(stored.get("groups"), dict) else {}
     tasks = stored.get(ATTR_TASKS) if isinstance(stored.get(ATTR_TASKS), list) else []
-    hierarchical = _group_tasks_hierarchically(groups, tasks)
+    urgent_items = []
+    for category in ("overdue", "today"):
+        category_items = groups.get(category)
+        if not isinstance(category_items, list):
+            continue
+        urgent_items.extend(
+            item
+            for item in category_items
+            if isinstance(item, dict) and _is_high_priority(item)
+        )
+    hierarchical = _group_tasks_hierarchically(
+        {**groups, "urgent_important": urgent_items}, tasks
+    )
     return {
         "date": stored.get(ATTR_DATE),
         "last_sync": stored.get(ATTR_LAST_SYNC),
+        "urgent_important_count": len(urgent_items),
         **hierarchical,
     }
 

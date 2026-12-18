@@ -13,7 +13,7 @@
   "services": {
     "get_tasks": {
       "name": "Get tasks",
-      "description": "Return overdue, today, next-7-day, and unscheduled tasks for a response variable."
+      "description": "Return categorized tasks with tags and priority, plus high-priority tasks due today or overdue in urgent_important."
     }
   }
 }
